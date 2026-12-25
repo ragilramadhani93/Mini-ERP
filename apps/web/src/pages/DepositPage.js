@@ -1,8 +1,11 @@
+import { escapeHtml, formatDate, formatNumber } from '../utils/format.js'
+
 export class DepositPage {
   constructor({ supabase, auth }) {
     this.supabase = supabase
     this.auth = auth
     this.deposits = []
+    this.balanceMap = null
     this.selectedCustomer = ''
     this.showModal = false
     this.saving = false
@@ -10,15 +13,23 @@ export class DepositPage {
   }
 
   async loadData() {
-    const { data: depositsData } = await this.supabase
-      .from('customer_deposits')
-      .select('*')
-      .order('created_at', { ascending: false })
-    
-    this.deposits = depositsData || []
+    const [balRes, depositsRes] = await Promise.all([
+      this.supabase.rpc('get_customer_deposit_balances'),
+      this.supabase
+        .from('customer_deposits')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500)
+    ])
+
+    this.balanceMap = !balRes.error && Array.isArray(balRes.data)
+      ? Object.fromEntries(balRes.data.map(r => [r.customer_name, Number(r.balance) || 0]))
+      : null
+    this.deposits = depositsRes.data || []
   }
 
   getCustomerBalances() {
+    if (this.balanceMap) return this.balanceMap
     const balances = {}
     this.deposits.forEach(dep => {
       if (!balances[dep.customer_name]) {
@@ -33,21 +44,8 @@ export class DepositPage {
     return this.deposits.filter(dep => dep.customer_name === customerName)
   }
 
-  formatDate(date) {
-    if (!date) return '-'
-    const d = new Date(date)
-    return d.toLocaleDateString('id-ID', { 
-      day: '2-digit', 
-      month: 'short', 
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
-
-  formatNumber(num) {
-    return num ? num.toLocaleString('id-ID') : '0'
-  }
+  formatDate(date) { return formatDate(date) }
+  formatNumber(num) { return formatNumber(num) }
 
   render() {
     const balances = this.getCustomerBalances()
@@ -110,14 +108,14 @@ export class DepositPage {
                 <tbody>
                   ${customers.map(customer => `
                     <tr>
-                      <td class="font-medium text-stone-900">${customer}</td>
+                      <td class="font-medium text-stone-900">${escapeHtml(customer)}</td>
                       <td class="text-right tnum">
                         <span class="font-bold ${balances[customer] > 0 ? 'text-emerald-700' : balances[customer] < 0 ? 'text-rose-700' : 'text-stone-500'}">
                           Rp ${this.formatNumber(balances[customer])}
                         </span>
                       </td>
                       <td class="text-right">
-                        <button class="view-history-btn btn-outline btn-sm inline-flex items-center gap-1.5" data-customer="${customer}">
+                        <button class="view-history-btn btn-outline btn-sm inline-flex items-center gap-1.5" data-customer="${escapeHtml(customer)}">
                           <i data-lucide="history" class="w-3.5 h-3.5"></i> Riwayat
                         </button>
                       </td>
@@ -133,7 +131,7 @@ export class DepositPage {
           <section class="card p-5 border border-stone-200/80">
             <div class="flex items-center justify-between mb-4">
               <div>
-                <h3 class="text-base font-semibold text-stone-900">Riwayat Deposit - ${this.selectedCustomer}</h3>
+                <h3 class="text-base font-semibold text-stone-900">Riwayat Deposit - ${escapeHtml(this.selectedCustomer)}</h3>
                 <p class="text-xs text-stone-500">Mutasi saldo titipan dan pemakaian transaksi</p>
               </div>
               <button id="close-history-btn" class="text-xs text-stone-500 hover:text-stone-700 flex items-center gap-1">
@@ -154,7 +152,7 @@ export class DepositPage {
                   ${this.getCustomerHistory(this.selectedCustomer).map(dep => `
                     <tr>
                       <td class="text-stone-600 text-xs whitespace-nowrap">${this.formatDate(dep.created_at)}</td>
-                      <td class="text-stone-800">${dep.description || '-'}</td>
+                      <td class="text-stone-800">${escapeHtml(dep.description || '-')}</td>
                       <td class="text-right tnum">
                         <span class="font-bold ${dep.amount > 0 ? 'text-emerald-700' : 'text-rose-700'}">
                           ${dep.amount > 0 ? '+' : ''}Rp ${this.formatNumber(dep.amount)}

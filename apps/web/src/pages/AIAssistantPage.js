@@ -1,3 +1,5 @@
+import { formatNumber } from '../utils/format.js'
+
 export class AIAssistantPage {
   constructor({ supabase, auth }) {
     this.supabase = supabase
@@ -6,9 +8,6 @@ export class AIAssistantPage {
     this.insights = []
     this.lastUpdated = null
     this.error = null
-    this.useGroqAI = import.meta.env.VITE_USE_GROQ_AI === 'true' && !!import.meta.env.VITE_GROQ_API_KEY
-    this.groqApiKey = import.meta.env.VITE_GROQ_API_KEY || ''
-    this.groqModel = import.meta.env.VITE_GROQ_MODEL || 'llama-3.3-70b-versatile'
   }
 
   async loadData() {
@@ -34,70 +33,13 @@ export class AIAssistantPage {
       const finances = financeRes.data || []
 
       this.lastUpdated = new Date()
-
-      console.log('📊 Data loaded:', { products: products.length, sales: sales.length })
-
-      if (this.useGroqAI && this.groqApiKey) {
-        console.log('🤖 Using Groq AI...')
-        this.insights = await this.getAIInsights(products, sales, saleItems, stocks, finances, days)
-      } else {
-        console.log('📋 Using rule-based insights...')
-        this.insights = this.getRuleBasedInsights(products, sales, saleItems, stocks, finances, days)
-      }
+      this.insights = this.getRuleBasedInsights(products, sales, saleItems, stocks, finances, days)
     } catch (err) {
-      console.error('❌ Load data error:', err)
+      console.error('Load data error:', err)
       this.error = err.message
     }
 
     this.loading = false
-  }
-
-  async getAIInsights(products, sales, saleItems, stocks, finances, days) {
-    try {
-      // Siapkan data untuk AI
-      const businessData = this.prepareBusinessData(products, sales, saleItems, stocks, finances, days)
-      
-      const prompt = this.buildAIPrompt(businessData)
-      
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.groqApiKey}`
-        },
-        body: JSON.stringify({
-          model: this.groqModel,
-          messages: [
-            {
-              role: 'system',
-              content: 'Anda adalah Business Analyst Expert untuk toko online. Berikan analisis dalam format JSON dengan struktur: { "insights": [ { "type": "success|warning|danger|info", "title": "judul singkat", "message": "analisis detail", "action": { "label": "text link", "link": "#/path" } } ] }. Gunakan bahasa Indonesia. Maks 7 insight. JANGAN MENAMBAHKAN TEKS LAIN SELAIN JSON.'
-            },
-            { role: 'user', content: prompt }
-          ],
-          max_tokens: 2048,
-          temperature: 0.7,
-          top_p: 0.9
-        })
-      })
-
-      if (!response.ok) throw new Error('Gagal menghubungi AI')
-      
-      const result = await response.json()
-      const aiMessage = result.choices[0]?.message?.content || '{}'
-      
-      // Parse JSON dari AI
-      const jsonMatch = aiMessage.match(/\{[\s\S]*\}/)
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0])
-        return parsed.insights || this.getRuleBasedInsights(products, sales, saleItems, stocks, finances, days)
-      }
-      
-    } catch (error) {
-      console.error('AI Error:', error)
-    }
-    
-    // Fallback ke rule-based jika AI gagal
-    return this.getRuleBasedInsights(products, sales, saleItems, stocks, finances, days)
   }
 
   prepareBusinessData(products, sales, saleItems, stocks, finances, days) {
@@ -253,7 +195,7 @@ Berikan 5-7 insight bisnis paling penting!`
     return insights
   }
 
-  fmt(num) { return num ? num.toLocaleString('id-ID') : '0' }
+  fmt(num) { return formatNumber(num) }
 
   render() {
     return `
@@ -263,12 +205,11 @@ Berikan 5-7 insight bisnis paling penting!`
             <h2 class="text-lg font-semibold text-gray-900 flex items-center gap-2">
               <i data-lucide="bot" class="w-6 h-6 text-primary-600"></i>
               AI Business Assistant
-              ${this.useGroqAI ? '<span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">AI Active (Groq)</span>' : '<span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">Rule-Based</span>'}
+              <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">Rule-Based</span>
             </h2>
             <p class="text-sm text-gray-500">Analisa cerdas untuk bisnis Anda ${this.lastUpdated ? `• Diperbarui ${this.lastUpdated.toLocaleTimeString('id-ID')}` : ''}</p>
             <p class="text-xs text-gray-500 mt-1 flex items-center gap-3">
-              ${this.useGroqAI ? `<span class="inline-flex items-center gap-1 text-emerald-600 font-medium"><i data-lucide="check-circle" class="w-3.5 h-3.5"></i> AI aktif (${this.groqModel})</span>` : '<span class="inline-flex items-center gap-1 text-stone-500"><i data-lucide="info" class="w-3.5 h-3.5"></i> Mode analitik rule-based</span>'}
-              ${this.groqApiKey ? '<span class="inline-flex items-center gap-1 text-emerald-600 font-medium"><i data-lucide="key" class="w-3.5 h-3.5"></i> API Key terhubung</span>' : '<span class="inline-flex items-center gap-1 text-stone-400"><i data-lucide="shield" class="w-3.5 h-3.5"></i> Model lokal</span>'}
+              <span class="inline-flex items-center gap-1 text-stone-500"><i data-lucide="shield" class="w-3.5 h-3.5"></i> Analitik lokal (tanpa API key di browser)</span>
             </p>
           </div>
           <div class="flex gap-2">
@@ -293,7 +234,7 @@ Berikan 5-7 insight bisnis paling penting!`
         ${this.loading ? `
           <div class="card p-12 text-center">
             <i data-lucide="bot" class="w-16 h-16 text-primary-300 mx-auto mb-4 animate-pulse"></i>
-            <p class="text-gray-500">${this.useGroqAI ? 'Groq AI sedang menganalisa data bisnis...' : 'Menyiapkan analisa...'}</p>
+            <p class="text-gray-500">Menyiapkan analisa...</p>
             <div class="mt-4 flex justify-center gap-1">
               ${[1,2,3].map(i => `<div class="w-2 h-2 bg-primary-400 rounded-full animate-bounce" style="animation-delay: ${i * 0.15}s"></div>`).join('')}
             </div>
@@ -351,10 +292,6 @@ Berikan 5-7 insight bisnis paling penting!`
       await this.loadData()
       this.renderAndBind()
       if (window.lucide) window.lucide.createIcons()
-    })
-
-    document.getElementById('toggle-ai-mode')?.addEventListener('click', () => {
-      alert(`Untuk mengaktifkan/menonaktifkan Groq AI:\n\n1. Update src/.env:\n   VITE_USE_GROQ_AI=true/false\n2. Restart dev server`)
     })
   }
 

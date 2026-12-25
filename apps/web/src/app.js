@@ -56,6 +56,17 @@ export async function initApp() {
   localStorage.removeItem('sidebarCollapsed')
 
   supabase = await createSupabase()
+  if (!supabase) {
+    if (app) {
+      app.innerHTML = `<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a">
+        <div style="max-width:420px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;text-align:center">
+          <h2 style="margin:0 0 8px;font-size:18px">Konfigurasi Database Belum Lengkap</h2>
+          <p style="margin:0;font-size:14px;color:#64748b">Pastikan <code>VITE_SUPABASE_URL</code> dan <code>VITE_SUPABASE_ANON_KEY</code> sudah diatur di file environment.</p>
+        </div>
+      </div>`
+    }
+    return
+  }
   auth = new AuthService(supabase)
   router = new Router(routes, auth)
 

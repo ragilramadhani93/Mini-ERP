@@ -226,12 +226,23 @@ export class StockOpnamePage {
       if (error) {
         alert('Gagal menyimpan: ' + error.message)
       } else {
+        const failed = []
         for (const o of opnameData) {
-          await this.supabase.from('products').update({
-            current_stock: o.physical_stock
-          }).eq('id', o.product_id)
+          const { error: movErr } = await this.supabase.rpc('add_stock_movement', {
+            p_product_id: o.product_id,
+            p_quantity: Math.abs(o.difference),
+            p_type: o.difference > 0 ? 'in' : 'out',
+            p_reason: 'opname',
+            p_notes: `Stock opname (${o.difference > 0 ? '+' : ''}${o.difference})`,
+            p_created_by: this.auth.user.id
+          })
+          if (movErr) failed.push(movErr.message)
         }
-        alert('Stock opname berhasil disimpan!')
+        if (failed.length > 0) {
+          alert(`Stock opname tersimpan, namun ${failed.length} penyesuaian stok gagal: ${failed[0]}`)
+        } else {
+          alert('Stock opname berhasil disimpan!')
+        }
       }
 
       this.saving = false

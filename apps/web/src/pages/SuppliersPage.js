@@ -1,3 +1,5 @@
+import { escapeHtml } from '../utils/format.js'
+
 export class SuppliersPage {
   constructor({ supabase }) {
     this.supabase = supabase
@@ -32,8 +34,8 @@ export class SuppliersPage {
             <div class="card p-4">
               <div class="flex items-start justify-between mb-3">
                 <div>
-                  <h3 class="font-semibold">${s.supplier_name}</h3>
-                  <p class="text-xs text-gray-500">${s.contact_person || '-'}</p>
+                  <h3 class="font-semibold">${escapeHtml(s.supplier_name)}</h3>
+                  <p class="text-xs text-gray-500">${escapeHtml(s.contact_person || '-')}</p>
                 </div>
                 <div class="flex gap-2">
                   <button class="btn-outline btn-sm edit-supplier" data-id="${s.id}">
@@ -45,9 +47,9 @@ export class SuppliersPage {
                 </div>
               </div>
               <div class="space-y-1 text-sm text-gray-600">
-                ${s.phone ? `<p class="flex items-center gap-2"><i data-lucide="phone" class="w-3 h-3"></i> ${s.phone}</p>` : ''}
-                ${s.email ? `<p class="flex items-center gap-2"><i data-lucide="mail" class="w-3 h-3"></i> ${s.email}</p>` : ''}
-                ${s.address ? `<p class="flex items-start gap-2"><i data-lucide="map-pin" class="w-3 h-3 mt-0.5"></i> ${s.address}</p>` : ''}
+                ${s.phone ? `<p class="flex items-center gap-2"><i data-lucide="phone" class="w-3 h-3"></i> ${escapeHtml(s.phone)}</p>` : ''}
+                ${s.email ? `<p class="flex items-center gap-2"><i data-lucide="mail" class="w-3 h-3"></i> ${escapeHtml(s.email)}</p>` : ''}
+                ${s.address ? `<p class="flex items-start gap-2"><i data-lucide="map-pin" class="w-3 h-3 mt-0.5"></i> ${escapeHtml(s.address)}</p>` : ''}
               </div>
             </div>
           `).join('')}

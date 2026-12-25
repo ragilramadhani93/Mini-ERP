@@ -1,5 +1,7 @@
 import { Exporter } from '../utils/export.js'
 
+import { escapeHtml, formatNumber } from '../utils/format.js'
+
 export class ProductsPage {
   constructor({ supabase, auth, router }) {
     this.supabase = supabase
@@ -217,16 +219,16 @@ export class ProductsPage {
                             <i data-lucide="package" style="width: 24px; height: 24px; color: #94a3b8;"></i>
                           </div>
                           <div>
-                            <strong>${p.name}</strong>
-                            <small>SKU : ${p.sku}</small>
-                            ${hasVariants ? `<div style="margin-top:2px">${variants.map(v => `<span style="display:inline-block;font-size:10px;padding:1px 6px;background:#F4E5EC;color:#7A3B58;border-radius:4px;margin-right:4px">${v.name}: ${(v.values || []).length} opsi</span>`).join('')}<span style="font-size:10px;color:#64748b">${skus.length} SKU</span></div>` : ''}
+                            <strong>${escapeHtml(p.name)}</strong>
+                            <small>SKU : ${escapeHtml(p.sku)}</small>
+                            ${hasVariants ? `<div style="margin-top:2px">${variants.map(v => `<span style="display:inline-block;font-size:10px;padding:1px 6px;background:#F4E5EC;color:#7A3B58;border-radius:4px;margin-right:4px">${escapeHtml(v.name)}: ${(v.values || []).length} opsi</span>`).join('')}<span style="font-size:10px;color:#64748b">${skus.length} SKU</span></div>` : ''}
                           </div>
                         </div>
                       </td>
                       <td>
-                        <span class="badge">${p.categories?.name || '-'}</span>
+                        <span class="badge">${escapeHtml(p.categories?.name || '-')}</span>
                       </td>
-                      <td>${p.suppliers?.supplier_name || '-'}</td>
+                      <td>${escapeHtml(p.suppliers?.supplier_name || '-')}</td>
                       <td>Rp ${this.formatNumber(displayCost)}</td>
                       <td class="price">Rp ${this.formatNumber(displaySell)}</td>
                       <td>
@@ -443,9 +445,7 @@ export class ProductsPage {
     `
   }
 
-  formatNumber(num) {
-    return num ? num.toLocaleString('id-ID') : '0'
-  }
+  formatNumber(num) { return formatNumber(num) }
 
   async bindEvents() {
     await this.loadData()
@@ -562,19 +562,7 @@ export class ProductsPage {
   }
 
   _bindModalEvents() {
-    const onModalKeydown = (e) => {
-      if (e.key === 'Escape' && this.showModal) {
-        this.showModal = false
-        this.editingProduct = null
-        this.modalVariants = []
-        document.removeEventListener('keydown', onModalKeydown)
-        this.renderAndBind()
-      }
-    }
-    document.addEventListener('keydown', onModalKeydown)
-
     document.getElementById('close-modal')?.addEventListener('click', () => {
-      document.removeEventListener('keydown', onModalKeydown)
       this.showModal = false
       this.editingProduct = null
       this.modalVariants = []
@@ -582,7 +570,6 @@ export class ProductsPage {
     })
 
     document.getElementById('cancel-modal')?.addEventListener('click', () => {
-      document.removeEventListener('keydown', onModalKeydown)
       this.showModal = false
       this.editingProduct = null
       this.modalVariants = []
@@ -591,7 +578,6 @@ export class ProductsPage {
 
     document.getElementById('modal-overlay')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) {
-        document.removeEventListener('keydown', onModalKeydown)
         this.showModal = false
         this.editingProduct = null
         this.modalVariants = []

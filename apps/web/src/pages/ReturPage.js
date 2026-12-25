@@ -1,3 +1,6 @@
+import { escapeHtml, formatDate, formatNumber } from '../utils/format.js'
+import { calculateReturnRefund } from '../utils/erpMath.js'
+
 export class ReturPage {
   constructor({ supabase, auth, router }) {
     this.supabase = supabase
@@ -63,25 +66,9 @@ export class ReturPage {
     return filtered
   }
 
-  escapeHtml(str) {
-    if (!str) return ''
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-  }
-
-  formatNumber(num) {
-    return num ? num.toLocaleString('id-ID') : '0'
-  }
-
-  formatDate(date) {
-    if (!date) return '-'
-    const d = new Date(date)
-    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  }
+  escapeHtml(str) { return escapeHtml(str) }
+  formatNumber(num) { return formatNumber(num) }
+  formatDate(date) { return formatDate(date) }
 
   render() {
     const filtered = this.getFilteredSales()
@@ -527,73 +514,87 @@ export class ReturPage {
         const product = this.products.find(p => p.id === ri.productId)
         return {
           product_id: ri.productId,
+          sku_id: item?.sku_id || null,
           product_name: product?.name || item?.products?.name || '-',
           unit_price: item?.unit_price || 0,
           quantity: ri.quantity,
           subtotal: ri.quantity * (item?.unit_price || 0)
         }
       })
-      const totalProductAmount = returnItemsData.reduce((sum, ri) => sum + ri.subtotal, 0)
-      const totalRefund = totalProductAmount + shipping
+      const { productRefund: totalProductAmount, totalRefund } = calculateReturnRefund(returnItemsData, shipping)
 
       this.loading = true
       this.renderAndBind()
 
       try {
-        // 1. Save return record
-        const { error: returnError } = await this.supabase.from('sales_returns').insert({
-          sale_id: sale.id,
-          invoice_number: sale.invoice_number,
-          customer_name: sale.customer_name,
-          return_items: returnItemsData,
-          total_product_amount: totalProductAmount,
-          shipping_cost: shipping,
-          total_refund: totalRefund,
-          reason: this.returnReason || null,
-          status: 'completed',
-          created_by: this.auth.user.id
+        // Try atomic RPC first, fallback to sequential writes with explicit error checks
+        const { data: rpcData, error: rpcError } = await this.supabase.rpc('process_sales_return', {
+          p_sale_id: sale.id,
+          p_invoice_number: sale.invoice_number,
+          p_customer_name: sale.customer_name || null,
+          p_return_items: returnItemsData,
+          p_total_product_amount: totalProductAmount,
+          p_shipping_cost: shipping,
+          p_total_refund: totalRefund,
+          p_reason: this.returnReason || null,
+          p_created_by: this.auth.user.id
         })
-        if (returnError) {
-          alert('Gagal menyimpan data retur: ' + returnError.message)
-          this.loading = false
-          this.renderAndBind()
-          return
-        }
 
-        // 2. Restore stock for each returned item (including variant SKUs)
-        for (const ri of returnItemsData) {
-          if (ri.sku_id) {
-            const { data: skuRecord } = await this.supabase
-              .from('product_skus')
-              .select('current_stock')
-              .eq('id', ri.sku_id)
-              .single()
-            if (skuRecord) {
-              await this.supabase.from('product_skus').update({
-                current_stock: (skuRecord.current_stock || 0) + ri.quantity
-              }).eq('id', ri.sku_id)
-            }
-          }
-          await this.supabase.rpc('add_stock_movement', {
-            p_product_id: ri.product_id,
-            p_quantity: ri.quantity,
-            p_type: 'in',
-            p_reason: 'return',
-            p_notes: `Retur dari ${sale.invoice_number}${ri.sku_id ? ' (Varian)' : ''}`,
-            p_created_by: this.auth.user.id
+        if (rpcError || !rpcData?.success) {
+          // 1. Save return record
+          const { error: returnError } = await this.supabase.from('sales_returns').insert({
+            sale_id: sale.id,
+            invoice_number: sale.invoice_number,
+            customer_name: sale.customer_name,
+            return_items: returnItemsData,
+            total_product_amount: totalProductAmount,
+            shipping_cost: shipping,
+            total_refund: totalRefund,
+            reason: this.returnReason || null,
+            status: 'completed',
+            created_by: this.auth.user.id
           })
-        }
+          if (returnError) throw new Error('Gagal menyimpan data retur: ' + returnError.message)
 
-        // 3. Deduct revenue — cash transaction out (using 'refund' category)
-        await this.supabase.from('cash_transactions').insert({
-          type: 'out',
-          category: 'refund',
-          amount: totalRefund,
-          reference_type: 'sales_returns',
-          reference_id: sale.id,
-          description: `Retur ${sale.invoice_number}${sale.customer_name ? ` - ${sale.customer_name}` : ''}${this.returnReason ? ` (${this.returnReason})` : ''}`,
-          created_by: this.auth.user.id
-        })
+          // 2. Restore stock for each returned item (including variant SKUs)
+          for (const ri of returnItemsData) {
+            if (ri.sku_id) {
+              const { data: skuRecord, error: skuReadErr } = await this.supabase
+                .from('product_skus')
+                .select('current_stock')
+                .eq('id', ri.sku_id)
+                .single()
+              if (skuReadErr) throw new Error('Gagal membaca stok varian: ' + skuReadErr.message)
+              if (skuRecord) {
+                const { error: skuUpdErr } = await this.supabase.from('product_skus').update({
+                  current_stock: (skuRecord.current_stock || 0) + ri.quantity
+                }).eq('id', ri.sku_id)
+                if (skuUpdErr) throw new Error('Gagal mengembalikan stok varian: ' + skuUpdErr.message)
+              }
+            }
+            const { error: stockErr } = await this.supabase.rpc('add_stock_movement', {
+              p_product_id: ri.product_id,
+              p_quantity: ri.quantity,
+              p_type: 'in',
+              p_reason: 'return_in',
+              p_notes: `Retur dari ${sale.invoice_number}${ri.sku_id ? ' (Varian)' : ''}`,
+              p_created_by: this.auth.user.id
+            })
+            if (stockErr) throw new Error('Gagal mengembalikan stok produk: ' + stockErr.message)
+          }
+
+          // 3. Deduct revenue — cash transaction out (using 'refund' category)
+          const { error: cashErr } = await this.supabase.from('cash_transactions').insert({
+            type: 'out',
+            category: 'refund',
+            amount: totalRefund,
+            reference_type: 'sales_returns',
+            reference_id: sale.id,
+            description: `Retur ${sale.invoice_number}${sale.customer_name ? ` - ${sale.customer_name}` : ''}${this.returnReason ? ` (${this.returnReason})` : ''}`,
+            created_by: this.auth.user.id
+          })
+          if (cashErr) throw new Error('Gagal mencatat pengembalian kas: ' + cashErr.message)
+        }
 
         // 4. If shipping cost > 0, record it as separate expense too
         // (The total refund already includes shipping in the cash_transactions above)

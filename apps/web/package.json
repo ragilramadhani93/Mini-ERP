@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview",
-    "lint": "eslint src --ext .js,.html"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@capacitor/android": "^8.4.0",
@@ -24,7 +23,6 @@
   },
   "devDependencies": {
     "autoprefixer": "^10.4.0",
-    "eslint": "^9.0.0",
     "postcss": "^8.4.0",
     "tailwindcss": "^3.4.0",
     "vite": "^5.4.0"

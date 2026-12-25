@@ -1,3 +1,5 @@
+import { escapeHtml } from '../utils/format.js'
+
 export class CategoriesPage {
   constructor({ supabase }) {
     this.supabase = supabase
@@ -43,9 +45,9 @@ export class CategoriesPage {
                 ` : this.categories.map(c => `
                   <tr>
                     <td>
-                      <span class="badge badge-info">${c.name}</span>
+                      <span class="badge badge-info">${escapeHtml(c.name)}</span>
                     </td>
-                    <td class="text-gray-500">${c.description || '-'}</td>
+                    <td class="text-gray-500">${escapeHtml(c.description || '-')}</td>
                     <td class="text-right">
                       <button class="btn-outline btn-sm edit-category" data-id="${c.id}">
                         <i data-lucide="pencil" class="w-4 h-4"></i>

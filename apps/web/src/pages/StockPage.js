@@ -291,31 +291,16 @@ export class StockPage {
   }
 
   _bindModalEvents() {
-    const onModalKeydown = (e) => {
-      if (e.key === 'Escape') {
-        if (this.showModal || this.showBulkModal) {
-          this.showModal = false
-          this.showBulkModal = false
-          document.removeEventListener('keydown', onModalKeydown)
-          this.renderAndBind()
-        }
-      }
-    }
-    document.addEventListener('keydown', onModalKeydown)
-
     document.getElementById('close-modal')?.addEventListener('click', () => {
-      document.removeEventListener('keydown', onModalKeydown)
       this.showModal = false
       this.renderAndBind()
     })
     document.getElementById('cancel-modal')?.addEventListener('click', () => {
-      document.removeEventListener('keydown', onModalKeydown)
       this.showModal = false
       this.renderAndBind()
     })
     document.getElementById('modal-overlay')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) {
-        document.removeEventListener('keydown', onModalKeydown)
         this.showModal = false
         this.renderAndBind()
       }

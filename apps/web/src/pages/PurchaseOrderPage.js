@@ -9,6 +9,7 @@ export class PurchaseOrderPage {
     this.orderItems = []
     this.selectedStatus = 'all'
     this.loading = false
+    this.receivingId = null
     this.viewDetail = null
   }
 
@@ -331,22 +332,35 @@ export class PurchaseOrderPage {
 
     document.querySelectorAll('.receive-po').forEach(btn => {
       btn.addEventListener('click', async () => {
+        if (this.receivingId) return
         if (confirm('Konfirmasi barang sudah diterima? Stok akan otomatis bertambah.')) {
-          const po = this.orders.find(o => o.id === btn.dataset.id)
-          const items = po?.purchase_items || []
-          for (const item of items) {
-            await this.supabase.rpc('add_stock_movement', {
-              p_product_id: item.product_id,
-              p_quantity: item.quantity,
-              p_type: 'in',
-              p_reason: 'purchase',
-              p_notes: `PO: ${po.po_number}`,
-              p_created_by: this.auth.user.id
-            })
+          const poId = btn.dataset.id
+          this.receivingId = poId
+          btn.disabled = true
+          try {
+            const po = this.orders.find(o => o.id === poId)
+            if (!po || po.status === 'received') return
+            const items = po.purchase_items || []
+            for (const item of items) {
+              const { error: movErr } = await this.supabase.rpc('add_stock_movement', {
+                p_product_id: item.product_id,
+                p_quantity: item.quantity,
+                p_type: 'in',
+                p_reason: 'purchase',
+                p_notes: `PO: ${po.po_number}`,
+                p_created_by: this.auth.user.id
+              })
+              if (movErr) throw new Error('Gagal tambah stok: ' + movErr.message)
+            }
+            const { error: poErr } = await this.supabase.from('purchases').update({ status: 'received' }).eq('id', poId)
+            if (poErr) throw new Error('Gagal update status PO: ' + poErr.message)
+            await this.loadData()
+          } catch (err) {
+            alert(err.message)
+          } finally {
+            this.receivingId = null
+            this.renderAndBind()
           }
-          await this.supabase.from('purchases').update({ status: 'received' }).eq('id', btn.dataset.id)
-          await this.loadData()
-          this.renderAndBind()
         }
       })
     })

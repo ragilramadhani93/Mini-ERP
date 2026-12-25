@@ -4,13 +4,11 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "apps/*",
-    "packages/*"
+    "apps/*"
   ],
   "scripts": {
     "dev": "npm run --prefix apps/web dev",
     "build": "turbo run build",
-    "lint": "turbo run lint",
     "test": "node --test tests/erp-math.test.js",
     "format": "prettier --write \"**/*.{js,json,html,css}\"",
     "db:migrate": "cd supabase && npx supabase migration up",

@@ -348,28 +348,28 @@ export class ProfilePage {
   _bindAddUserListeners() {
     document.getElementById('add-user-form')?.addEventListener('submit', async (e) => {
       e.preventDefault()
-      this.addUserLoading = true
-      this.addUserMsg = ''
-      this.renderAndBind()
+      const name = document.getElementById('au-name')?.value.trim() || ''
+      const email = document.getElementById('au-email')?.value.trim() || ''
+      const phone = document.getElementById('au-phone')?.value.trim() || ''
+      const password = document.getElementById('au-password')?.value || ''
+      const roleId = document.getElementById('au-role')?.value || ''
 
-      const name = document.getElementById('au-name')?.value.trim()
-      const email = document.getElementById('au-email')?.value.trim()
-      const phone = document.getElementById('au-phone')?.value.trim()
-      const password = document.getElementById('au-password')?.value
-      const roleId = document.getElementById('au-role')?.value
+      this.addUserForm = { full_name: name, email, phone, password, role_id: roleId }
 
       if (!name || !email || !password) {
         this.addUserMsg = 'Nama, email, dan password wajib diisi'
-        this.addUserLoading = false
         this.renderAndBind()
         return
       }
       if (password.length < 6) {
         this.addUserMsg = 'Password minimal 6 karakter'
-        this.addUserLoading = false
         this.renderAndBind()
         return
       }
+
+      this.addUserLoading = true
+      this.addUserMsg = ''
+      this.renderAndBind()
 
       try {
         const { data: existingUser } = await this.supabase.from('users').select('id').eq('email', email).maybeSingle()
@@ -380,7 +380,18 @@ export class ProfilePage {
           return
         }
 
-        const { data: authData, error: authErr } = await this.supabase.auth.signUp({ email, password, options: { emailRedirectTo: undefined } })
+        // Use a detached client so the owner's active session is not replaced
+        const { createClient } = await import('@supabase/supabase-js')
+        const detachedAuth = createClient(
+          import.meta.env.VITE_SUPABASE_URL,
+          import.meta.env.VITE_SUPABASE_ANON_KEY,
+          { auth: { persistSession: false, autoRefreshToken: false } }
+        )
+        const { data: authData, error: authErr } = await detachedAuth.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: undefined }
+        })
         if (authErr) throw authErr
 
         const { error: insertErr } = await this.supabase.from('users').insert({

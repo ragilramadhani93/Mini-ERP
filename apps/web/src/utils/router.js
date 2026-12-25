@@ -8,6 +8,9 @@ export class Router {
 
   navigate(fullPath) {
     const rawPath = fullPath || '/'
+    if (this.currentRoute && this.currentRoute.fullPath === rawPath) {
+      return
+    }
     const [pathOnly, queryString] = rawPath.split('?')
     const route = this.routes[pathOnly]
     if (!route) {

@@ -1,3 +1,5 @@
+import { escapeHtml, formatNumber } from '../utils/format.js'
+
 export class DebtPage {
   constructor({ supabase, auth }) {
     this.supabase = supabase
@@ -83,7 +85,7 @@ export class DebtPage {
                   return `
                     <tr class="${isOverdue ? 'bg-danger-50/30' : ''}">
                       <td class="font-mono text-xs">${p.reference_type === 'purchase' ? `#${this.getPoNumber(p.reference_id)}` : 'Manual'}</td>
-                      <td class="font-medium text-stone-900">${this.getDueName(p)}</td>
+                      <td class="font-medium text-stone-900">${escapeHtml(this.getDueName(p))}</td>
                       <td class="text-right font-semibold tnum">Rp ${this.formatNumber(p.amount)}</td>
                       <td class="text-right tnum">Rp ${this.formatNumber(p.paid_amount)}</td>
                       <td class="text-right font-semibold tnum ${remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}">Rp ${this.formatNumber(remaining)}</td>
@@ -240,7 +242,7 @@ export class DebtPage {
     return po?.po_number || '-'
   }
 
-  formatNumber(num) { return num ? num.toLocaleString('id-ID') : '0' }
+  formatNumber(num) { return formatNumber(num) }
   formatDate(date) {
     if (!date) return '-'
     return new Date(date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -273,49 +275,31 @@ export class DebtPage {
   }
 
   _bindModalEvents() {
-    const onModalKeydown = (e) => {
-      if (e.key === 'Escape') {
-        if (this.showModal || this.payingDebt) {
-          this.showModal = false
-          this.payingDebt = null
-          document.removeEventListener('keydown', onModalKeydown)
-          this.renderAndBind()
-        }
-      }
-    }
-    document.addEventListener('keydown', onModalKeydown)
-
     document.getElementById('close-modal')?.addEventListener('click', () => {
-      document.removeEventListener('keydown', onModalKeydown)
       this.showModal = false
       this.renderAndBind()
     })
     document.getElementById('cancel-modal')?.addEventListener('click', () => {
-      document.removeEventListener('keydown', onModalKeydown)
       this.showModal = false
       this.renderAndBind()
     })
     document.getElementById('modal-overlay')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) {
-        document.removeEventListener('keydown', onModalKeydown)
         this.showModal = false
         this.renderAndBind()
       }
     })
 
     document.getElementById('close-pay-modal')?.addEventListener('click', () => {
-      document.removeEventListener('keydown', onModalKeydown)
       this.payingDebt = null
       this.renderAndBind()
     })
     document.getElementById('cancel-pay-modal')?.addEventListener('click', () => {
-      document.removeEventListener('keydown', onModalKeydown)
       this.payingDebt = null
       this.renderAndBind()
     })
     document.getElementById('pay-modal-overlay')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) {
-        document.removeEventListener('keydown', onModalKeydown)
         this.payingDebt = null
         this.renderAndBind()
       }

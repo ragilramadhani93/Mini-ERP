@@ -666,7 +666,16 @@ export class DashboardPage {
           this.renderAndBind()
         })
       })
-      document.addEventListener('click', () => dropdown.classList.add('hidden'))
+      if (this._onDocClick) document.removeEventListener('click', this._onDocClick)
+      this._onDocClick = () => dropdown.classList.add('hidden')
+      document.addEventListener('click', this._onDocClick)
+    }
+  }
+
+  destroy() {
+    if (this._onDocClick) {
+      document.removeEventListener('click', this._onDocClick)
+      this._onDocClick = null
     }
   }
 }

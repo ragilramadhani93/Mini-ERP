@@ -12,3 +12,5 @@ android/local.properties
 supabase/.temp
 .turbo
 .freebuff/
+.agents/
+anti-slop/

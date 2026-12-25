@@ -1,4 +1,6 @@
 import { Exporter } from '../utils/export.js'
+import { escapeHtml, formatDate, formatNumber } from '../utils/format.js'
+import { printSaleReceipt } from '../utils/receipt.js'
 
 export class SalesPage {
   constructor({ supabase, auth, router }) {
@@ -64,8 +66,7 @@ export class SalesPage {
       this.supabase.from('product_variants')
         .select('*')
         .order('sort_order'),
-      this.supabase.from('customer_deposits')
-        .select('*')
+      this.supabase.rpc('get_customer_deposit_balances')
     ])
 
     this.sales = salesRes.data || []
@@ -73,11 +74,19 @@ export class SalesPage {
     this.paymentMethods = methodsRes.data || []
     this.productSkus = skusRes.data || []
     this.productVariants = variantsRes.data || []
-    this.customerDeposits = depositsRes.data || []
+    if (!depositsRes.error && Array.isArray(depositsRes.data)) {
+      this.depositBalanceMap = Object.fromEntries(depositsRes.data.map(r => [r.customer_name, Number(r.balance) || 0]))
+      this.customerDeposits = []
+    } else {
+      const { data: fallbackDeposits } = await this.supabase.from('customer_deposits').select('customer_name, amount').limit(5000)
+      this.depositBalanceMap = null
+      this.customerDeposits = fallbackDeposits || []
+    }
   }
 
   getCustomerDeposit(customerName) {
     if (!customerName) return 0
+    if (this.depositBalanceMap) return this.depositBalanceMap[customerName] || 0
     return this.customerDeposits
       .filter(d => d.customer_name === customerName)
       .reduce((sum, d) => sum + (d.amount || 0), 0)
@@ -900,25 +909,9 @@ export class SalesPage {
     }, 0)
   }
 
-  escapeHtml(str) {
-    if (!str) return ''
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-  }
-
-  formatNumber(num) {
-    return num ? num.toLocaleString('id-ID') : '0'
-  }
-
-  formatDate(date) {
-    if (!date) return '-'
-    const d = new Date(date)
-    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  }
+  escapeHtml(str) { return escapeHtml(str) }
+  formatNumber(num) { return formatNumber(num) }
+  formatDate(date) { return formatDate(date) }
 
   exportSales() {
     const filtered = this.getFilteredSales()
@@ -928,76 +921,7 @@ export class SalesPage {
   }
 
   printSale(sale) {
-    const items = sale.sale_items || []
-    const itemsHtml = items.map(item => `
-      <tr>
-        <td style="padding:8px 12px;border:1px solid #e2e8f0">${item.products?.name || '-'}</td>
-        <td style="padding:8px 12px;border:1px solid #e2e8f0;text-align:center">${item.quantity}</td>
-        <td style="padding:8px 12px;border:1px solid #e2e8f0;text-align:right">Rp ${this.formatNumber(item.unit_price)}</td>
-        <td style="padding:8px 12px;border:1px solid #e2e8f0;text-align:right">${item.discount > 0 ? `Rp ${this.formatNumber(item.discount)}` : '-'}</td>
-        <td style="padding:8px 12px;border:1px solid #e2e8f0;text-align:right">Rp ${this.formatNumber((item.quantity * item.unit_price) - item.discount)}</td>
-      </tr>
-    `).join('')
-    const paymentLabel = this._renderPaymentDetail(sale)
-    const marketplaceNames = {
-      shopee: 'Shopee',
-      tiktok: 'TikTok Shop',
-      tokopedia: 'Tokopedia',
-      lazada: 'Lazada'
-    }
-    const totalReceived = sale.total_received ?? (sale.total_amount - (sale.platform_fee || 0))
-    const win = window.open('', '_blank')
-    win.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Cetak Invoice - ${sale.invoice_number}</title>
-        <style>
-          body { font-family: 'Courier New', monospace; padding: 40px; color: #0f172a; }
-          .header { text-align: center; margin-bottom: 30px; padding-bottom: 20px; border-bottom: 2px solid #7A3B58; }
-          .header h1 { font-size: 24px; margin: 0; color: #7A3B58; }
-          .header p { margin: 4px 0 0; color: #64748b; font-size: 12px; }
-          .info { display: flex; justify-content: space-between; margin-bottom: 20px; font-size: 13px; }
-          .info .label { color: #64748b; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 13px; }
-          th { background: #7A3B58; color: white; padding: 10px 12px; text-align: left; font-size: 12px; }
-          td { padding: 8px 12px; border-bottom: 1px solid #e2e8f0; }
-          .total-section { text-align: right; padding-top: 15px; border-top: 2px solid #0f172a; }
-          .total-section .total { font-size: 20px; font-weight: bold; color: #16a34a; }
-          .footer { text-align: center; margin-top: 30px; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 15px; }
-          @media print { body { padding: 20px; } }
-        </style>
-      </head>
-      <body>
-        <div class="header"><h1>Jenna Shop</h1><p>Invoice Penjualan</p></div>
-        <div class="info">
-          <div>
-            <p><span class="label">Invoice:</span> ${sale.invoice_number}</p>
-            <p><span class="label">Tanggal:</span> ${this.formatDate(sale.created_at)}</p>
-            ${sale.marketplace ? `<p><span class="label">Marketplace:</span> ${marketplaceNames[sale.marketplace]}</p>` : ''}
-          </div>
-          <div style="text-align:right">
-            <p><span class="label">Pelanggan:</span> ${this.escapeHtml(sale.customer_name || '-')}</p>
-            <p><span class="label">Kasir:</span> ${sale.created_by_user?.full_name || '-'}</p>
-            <p><span class="label">Status:</span> ${sale.status === 'completed' ? 'Lunas' : 'Belum Lunas'}</p>
-            <p><span class="label">Pembayaran:</span> ${paymentLabel}</p>
-          </div>
-        </div>
-        <table>
-          <thead><tr><th>Produk</th><th style="text-align:center">Qty</th><th style="text-align:right">Harga</th><th style="text-align:right">Diskon</th><th style="text-align:right">Subtotal</th></tr></thead>
-          <tbody>${itemsHtml}</tbody>
-        </table>
-        <div class="total-section">
-          <p style="margin:0 0 5px;color:#64748b;font-size:13px">Total Penjualan: Rp ${this.formatNumber(sale.total_amount)}</p>
-          ${sale.platform_fee > 0 ? `<p style="margin:0 0 5px;color:#ef4444;font-size:13px">Potongan Platform: - Rp ${this.formatNumber(sale.platform_fee)}</p>` : ''}
-          <p class="total">Diterima: Rp ${this.formatNumber(totalReceived)}</p>
-        </div>
-        <div class="footer">Terima kasih atas kunjungan Anda<br>Dicetak: ${new Date().toLocaleString('id-ID')}</div>
-        <script>window.print()</script>
-      </body>
-      </html>
-    `)
-    win.document.close()
+    printSaleReceipt(sale, this._renderPaymentDetail(sale))
   }
 
   async bindEvents() {
@@ -1606,6 +1530,25 @@ export class SalesPage {
         }
 
         if (isEdit) {
+          // Reverse prior stock, cash, and deposit entries if editing an already-completed sale
+          if (this.editingSale?.status === 'completed') {
+            const oldItems = this.editingSale.sale_items || []
+            for (const oldItem of oldItems) {
+              if (oldItem.sku_id) {
+                const { data: skuRec } = await this.supabase.from('product_skus').select('current_stock').eq('id', oldItem.sku_id).single()
+                if (skuRec) {
+                  await this.supabase.from('product_skus').update({ current_stock: (skuRec.current_stock || 0) + oldItem.quantity }).eq('id', oldItem.sku_id)
+                }
+              } else {
+                await this.supabase.rpc('add_stock_movement', {
+                  p_product_id: oldItem.product_id, p_quantity: oldItem.quantity, p_type: 'in',
+                  p_reason: 'adjustment', p_notes: `Koreksi edit ${sale.invoice_number}`, p_created_by: this.auth.user.id
+                })
+              }
+            }
+            await this.supabase.from('cash_transactions').delete().eq('reference_type', 'sales').eq('reference_id', this.editingSale.id)
+            await this.supabase.from('customer_deposits').delete().eq('reference_type', 'sales').eq('reference_id', this.editingSale.id)
+          }
           await this.supabase.from('sale_items').delete().eq('sale_id', this.editingSale.id)
         }
 
@@ -1626,45 +1569,51 @@ export class SalesPage {
         if (status === 'completed') {
           for (const item of validItems) {
             if (item.skuId) {
-              const sku = this.productSkus.find(s => s.id === item.skuId)
-              const skuStock = sku?.current_stock || 0
-              await this.supabase.from('product_skus').update({ current_stock: Math.max(0, skuStock - item.qty) }).eq('id', item.skuId)
-              await this.supabase.from('stock_movements').insert({
+              const { data: skuRec } = await this.supabase.from('product_skus').select('current_stock').eq('id', item.skuId).single()
+              const skuStock = skuRec?.current_stock ?? (this.productSkus.find(s => s.id === item.skuId)?.current_stock || 0)
+              const { error: skuErr } = await this.supabase.from('product_skus').update({ current_stock: Math.max(0, skuStock - item.qty) }).eq('id', item.skuId)
+              if (skuErr) throw new Error('Gagal update stok varian: ' + skuErr.message)
+              const { error: movErr } = await this.supabase.from('stock_movements').insert({
                 product_id: item.productId, quantity: item.qty, type: 'out', reason: 'sale',
                 notes: `Penjualan ${sale.invoice_number} (Varian)`, created_by: this.auth.user.id, created_at: saleCreatedAt
               })
+              if (movErr) throw new Error('Gagal catat mutasi stok: ' + movErr.message)
             } else {
-              await this.supabase.rpc('add_stock_movement', {
+              const { error: movErr } = await this.supabase.rpc('add_stock_movement', {
                 p_product_id: item.productId, p_quantity: item.qty, p_type: 'out',
                 p_reason: 'sale', p_notes: `Penjualan ${sale.invoice_number}`, p_created_by: this.auth.user.id
               })
+              if (movErr) throw new Error('Gagal kurangi stok: ' + movErr.message)
             }
           }
 
-          await this.supabase.from('cash_transactions').insert({
+          const { error: cashErr } = await this.supabase.from('cash_transactions').insert({
             type: 'in', category: 'sales', amount: totalReceived,
             reference_type: 'sales', reference_id: sale.id,
             description: `Penjualan ${sale.invoice_number}${customerName ? ` - ${customerName}` : ''}`,
             created_by: this.auth.user.id,
             created_at: saleCreatedAt
           })
+          if (cashErr) throw new Error('Gagal catat transaksi kas: ' + cashErr.message)
 
           if (customerName) {
             if (paymentDetails.deposit_used > 0) {
-              await this.supabase.from('customer_deposits').insert({
+              const { error: depErr } = await this.supabase.from('customer_deposits').insert({
                 customer_name: customerName, amount: -paymentDetails.deposit_used,
                 reference_type: 'sales', reference_id: sale.id,
                 description: `Penggunaan deposit untuk ${sale.invoice_number}`,
                 created_by: this.auth.user.id, created_at: saleCreatedAt
               })
+              if (depErr) throw new Error('Gagal catat penggunaan deposit: ' + depErr.message)
             }
             if (paymentDetails.is_overpaid && paymentDetails.overpaid_amount > 0) {
-              await this.supabase.from('customer_deposits').insert({
+              const { error: overErr } = await this.supabase.from('customer_deposits').insert({
                 customer_name: customerName, amount: paymentDetails.overpaid_amount,
                 reference_type: 'sales', reference_id: sale.id,
                 description: `Tambah deposit dari lebih bayar ${sale.invoice_number}`,
                 created_by: this.auth.user.id, created_at: saleCreatedAt
               })
+              if (overErr) throw new Error('Gagal catat lebih bayar deposit: ' + overErr.message)
             }
           }
         }
